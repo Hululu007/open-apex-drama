@@ -22,26 +22,55 @@ void main() {
     await server.close(force: true);
   });
 
-  test('Linux 不请求 Release 或镜像清单', () async {
+  // Linux 早期整体禁用应用内更新；现在与桌面其余两个平台一样走检查，
+  // 只是资产后缀换成 tar.gz。这里同时盯住「不再短路」和「挑对资产」。
+  test('Linux 会请求 Release 并挑出 linux-x64 tar.gz', () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.linux;
     try {
       int requests = 0;
-      server.listen((request) {
+      server.listen((HttpRequest request) {
         requests++;
+        final String body = jsonEncode(<String, dynamic>{
+          'tag_name': 'v1.5.1',
+          'body': 'linux',
+          'assets': <Map<String, String>>[
+            <String, String>{
+              'name': 'ApexDrama-v1.5.1-arm64-v8a.apk',
+              'browser_download_url': 'https://example.com/a.apk',
+            },
+            <String, String>{
+              'name': 'ApexDrama-1.5.1-windows-x64-setup.exe',
+              'browser_download_url': 'https://example.com/setup.exe',
+            },
+            // 源码包也是 tar.gz，宽松匹配会挑错：必须认 linux-x64。
+            <String, String>{
+              'name': 'ApexDrama-1.5.1-source.tar.gz',
+              'browser_download_url': 'https://example.com/source.tar.gz',
+            },
+            <String, String>{
+              'name': 'ApexDrama-1.5.1-linux-x64.tar.gz',
+              'browser_download_url': 'https://example.com/ApexDrama-1.5.1-linux-x64.tar.gz',
+            },
+          ],
+        });
         request.response
-          ..statusCode = HttpStatus.notFound
-          ..close();
+          ..statusCode = HttpStatus.ok
+          ..write(body);
+        request.response.close();
       });
-      expect(
-        await UpdateService.check(
-          '1.5.0',
-          useCache: false,
-          apiUrl: '$base/latest',
-          manifestUrls: <String>['$base/updates.json'],
-        ),
-        isNull,
+      final UpdateInfo? info = await UpdateService.check(
+        '1.5.0',
+        useCache: false,
+        apiUrl: '$base/latest',
+        manifestUrls: <String>['$base/updates.json'],
+        targetOverride: UpdateTarget.linux,
       );
-      expect(requests, 0);
+      expect(requests, 1);
+      expect(info?.version, '1.5.1');
+      expect(
+        info?.downloadUrl,
+        'https://example.com/ApexDrama-1.5.1-linux-x64.tar.gz',
+      );
     } finally {
       debugDefaultTargetPlatformOverride = null;
     }
@@ -88,6 +117,40 @@ void main() {
     expect(prefs.getInt('update.mirrorProbedAt'), 1);
   });
 
+  test('Linux 缺少 linux-x64 资产时回退 Release 页面', () async {
+    server.listen((HttpRequest request) {
+      final String body = jsonEncode(<String, dynamic>{
+        'tag_name': 'v1.5.1',
+        'body': 'no linux asset',
+        'assets': <Map<String, String>>[
+          <String, String>{
+            'name': 'ApexDrama-1.5.1-windows-x64-setup.exe',
+            'browser_download_url': 'https://example.com/setup.exe',
+          },
+          <String, String>{
+            'name': 'ApexDrama-1.5.1-linux-x64.tar.gz.sha256',
+            'browser_download_url': 'https://example.com/x.sha256',
+          },
+        ],
+      });
+      request.response
+        ..statusCode = HttpStatus.ok
+        ..write(body);
+      request.response.close();
+    });
+    final UpdateInfo? info = await UpdateService.check(
+      '1.5.0',
+      useCache: false,
+      apiUrl: '$base/latest',
+      manifestUrls: <String>['$base/updates.json'],
+      targetOverride: UpdateTarget.linux,
+    );
+    expect(
+      info?.downloadUrl,
+      'https://github.com/Sxuan-Coder/open-apex-drama/releases/latest',
+    );
+  });
+
   test('API 失败时从 updates.json 兜底并拼出下载地址', () async {
     server.listen((HttpRequest request) {
       if (request.uri.path == '/latest') {
@@ -125,8 +188,41 @@ void main() {
         target: UpdateTarget.current(
           isWindows: Platform.isWindows,
           isMacos: Platform.isMacOS,
+          isLinux: Platform.isLinux,
         ),
       ),
+    );
+  });
+
+  test('清单兜底时按 Linux 命名拼出 tar.gz 地址', () async {
+    server.listen((HttpRequest request) {
+      if (request.uri.path == '/latest') {
+        request.response.statusCode = HttpStatus.internalServerError;
+        request.response.close();
+        return;
+      }
+      final String body = jsonEncode(<String, dynamic>{
+        '1.5.1': <String, dynamic>{'date': '2026-11-19', 'notes': 'linux'},
+      });
+      request.response
+        ..statusCode = HttpStatus.ok
+        ..headers.contentType = ContentType.json
+        ..write(body);
+      request.response.close();
+    });
+
+    final UpdateInfo? info = await UpdateService.check(
+      '1.5.0',
+      useCache: false,
+      apiUrl: '$base/latest',
+      manifestUrls: <String>['$base/updates.json'],
+      targetOverride: UpdateTarget.linux,
+    );
+
+    expect(
+      info?.downloadUrl,
+      'https://github.com/Sxuan-Coder/open-apex-drama/releases/download/v1.5.1/'
+      'ApexDrama-1.5.1-linux-x64.tar.gz',
     );
   });
 

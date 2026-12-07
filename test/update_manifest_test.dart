@@ -69,6 +69,7 @@ void main() {
             'notes': 'x',
             'downloads': <String, dynamic>{
               'windows-x64': 'https://example.com/setup.exe',
+              'linux-x64': 'https://example.com/linux.tar.gz',
             },
           },
         },
@@ -76,6 +77,10 @@ void main() {
       expect(
         entry?.downloadFor(target: UpdateTarget.windows),
         'https://example.com/setup.exe',
+      );
+      expect(
+        entry?.downloadFor(target: UpdateTarget.linux),
+        'https://example.com/linux.tar.gz',
       );
       expect(entry?.downloadFor(target: UpdateTarget.android), isNull);
       expect(entry?.downloadFor(target: UpdateTarget.macos), isNull);
@@ -120,20 +125,32 @@ void main() {
         'ApexDrama-1.5.1-macos-universal.zip',
       );
     });
+
+    test('Linux 用 linux-x64.tar.gz，不带 v 前缀', () {
+      expect(
+        urlFor(UpdateTarget.linux),
+        'https://github.com/o/r/releases/download/v1.5.1/'
+        'ApexDrama-1.5.1-linux-x64.tar.gz',
+      );
+    });
   });
 
   group('UpdateTarget.current', () {
     test('按平台取目标，非桌面回落 Android', () {
       expect(
-        UpdateTarget.current(isWindows: true, isMacos: false),
+        UpdateTarget.current(isWindows: true, isMacos: false, isLinux: false),
         UpdateTarget.windows,
       );
       expect(
-        UpdateTarget.current(isWindows: false, isMacos: true),
+        UpdateTarget.current(isWindows: false, isMacos: true, isLinux: false),
         UpdateTarget.macos,
       );
       expect(
-        UpdateTarget.current(isWindows: false, isMacos: false),
+        UpdateTarget.current(isWindows: false, isMacos: false, isLinux: true),
+        UpdateTarget.linux,
+      );
+      expect(
+        UpdateTarget.current(isWindows: false, isMacos: false, isLinux: false),
         UpdateTarget.android,
       );
     });
