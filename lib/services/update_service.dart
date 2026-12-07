@@ -2,8 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:apexduanju/app_state/update_channel_prefs.dart';
-import 'package:flutter/foundation.dart'
-    show TargetPlatform, defaultTargetPlatform, visibleForTesting;
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'update_manifest.dart';
@@ -16,7 +15,10 @@ import 'update_manifest.dart';
 class UpdateService {
   const UpdateService._();
 
-  static bool get isSupported => defaultTargetPlatform != TargetPlatform.linux;
+  /// Linux 已接入应用内更新（下载 `linux-x64.tar.gz`，由随包的
+  /// `data/update.sh` 替换安装目录），不再像早期那样整体禁用；四个平台都
+  /// 走同一套检查。
+  static bool get isSupported => true;
 
   static const String _owner = 'Sxuan-Coder';
   static const String _repo = 'open-apex-drama';
@@ -98,10 +100,15 @@ class UpdateService {
 
     /// 测试注入用；默认 [UpdateManifest.urls]。
     List<String>? manifestUrls,
+
+    /// 测试注入用；默认按 dart:io 的当前平台判定。测试进程恒为宿主机
+    /// 平台，只有靠它才能覆盖 Linux / macOS 的资产筛选。
+    @visibleForTesting UpdateTarget? targetOverride,
   }) async {
     if (!isSupported) {
       return null;
     }
+    final UpdateTarget target = targetOverride ?? _currentTarget();
     if (useCache) {
       final UpdateInfo? cached = await _readCache(currentVersion, channel);
       if (cached != null) {
@@ -124,8 +131,13 @@ class UpdateService {
         : (apiUrl ?? _latestUrl);
     try {
       final UpdateInfo? info = channel == UpdateChannel.prerelease
-          ? await _checkViaReleasesList(currentVersion, primaryUrl, channel)
-          : await _checkViaApi(currentVersion, primaryUrl, channel);
+          ? await _checkViaReleasesList(
+              currentVersion,
+              primaryUrl,
+              channel,
+              target,
+            )
+          : await _checkViaApi(currentVersion, primaryUrl, channel, target);
       return info;
     } catch (error) {
       // 官方 API / 预发布列表失败：统一回落国内镜像清单。
@@ -134,6 +146,7 @@ class UpdateService {
       final (bool reached, UpdateInfo? info) = await _checkViaManifest(
         currentVersion,
         channel: channel,
+        target: target,
         manifestUrls: manifestUrls,
       );
       if (reached) {
@@ -146,11 +159,22 @@ class UpdateService {
     }
   }
 
+  /// 当前平台对应的更新目标。资产筛选一律以它为准，而不是各处直接问
+  /// `Platform`——测试要靠 [check] 的 `targetOverride` 覆盖这一支。
+  static UpdateTarget _currentTarget() {
+    return UpdateTarget.current(
+      isWindows: Platform.isWindows,
+      isMacos: Platform.isMacOS,
+      isLinux: Platform.isLinux,
+    );
+  }
+
   /// 官方 GitHub API 检查。404 视为仓库暂无 release，直接返回 null。
   static Future<UpdateInfo?> _checkViaApi(
     String currentVersion,
     String apiUrl,
     UpdateChannel channel,
+    UpdateTarget target,
   ) async {
     final HttpClient client = HttpClient()..connectionTimeout = _apiTimeout;
     try {
@@ -191,7 +215,7 @@ class UpdateService {
       final UpdateInfo info = UpdateInfo(
         version: latest,
         notes: (json['body'] as String?)?.trim() ?? '',
-        downloadUrl: _pickApkUrl(json['assets'] as List<dynamic>?),
+        downloadUrl: _pickApkUrl(json['assets'] as List<dynamic>?, target),
         publishedAt: DateTime.tryParse(json['published_at'] as String? ?? ''),
       );
       await _writeCache(info, newer: newer, channel: channel);
@@ -212,6 +236,7 @@ class UpdateService {
     String currentVersion,
     String apiUrl,
     UpdateChannel channel,
+    UpdateTarget target,
   ) async {
     final HttpClient client = HttpClient()..connectionTimeout = _apiTimeout;
     try {
@@ -271,7 +296,7 @@ class UpdateService {
         bestVersion,
         currentVersion,
       );
-      String downloadUrl = _pickApkUrl(best['assets'] as List<dynamic>?);
+      String downloadUrl = _pickApkUrl(best['assets'] as List<dynamic>?, target);
       // 资产没匹配上时 _pickApkUrl 回退 /releases/latest——latest 页
       // 永远不含预发布包，用户会「点进去下载不到」。预发布场景改回
       // 该版本自己的 Release 页。
@@ -301,6 +326,7 @@ class UpdateService {
   static Future<(bool, UpdateInfo?)> _checkViaManifest(
     String currentVersion, {
     required UpdateChannel channel,
+    required UpdateTarget target,
     List<String>? manifestUrls,
   }) async {
     final Map<String, dynamic>? json = await _fetchManifest(manifestUrls);
@@ -311,10 +337,6 @@ class UpdateService {
     if (entry == null) {
       return (true, null);
     }
-    final UpdateTarget target = UpdateTarget.current(
-      isWindows: Platform.isWindows,
-      isMacos: Platform.isMacOS,
-    );
     final bool newer = UpdateManifest.isNewerVersion(
       entry.version,
       currentVersion,
@@ -507,22 +529,46 @@ class UpdateService {
     await prefs.setBool(kIsPrerelease, info.isPrerelease);
   }
 
-  /// 从 release assets 里挑当前平台的下载资产（按 dart:io 平台分支）：
+  /// 从 release assets 里挑当前平台的下载资产（按 [target] 分支）：
   /// - Windows：`.zip` / `.msix` / `.exe`，名称含 `windows-x64` 优先；
   /// - macOS：`.zip`，名称含 `macos` 优先；
+  /// - Linux：`.tar.gz`，名称含 `linux-x64` 优先；
   /// - Android / 其他：`.apk`，arm64-v8a 优先（原有逻辑不变）；
   /// 都没有则回退 release 页面（浏览器里手动选择）。
-  static String _pickApkUrl(List<dynamic>? assets) {
+  static String _pickApkUrl(List<dynamic>? assets, UpdateTarget target) {
     if (assets == null || assets.isEmpty) {
       return _releasePageUrl();
     }
-    if (Platform.isWindows) {
-      return _pickWindowsAssetUrl(assets);
+    return switch (target) {
+      UpdateTarget.windows => _pickWindowsAssetUrl(assets),
+      UpdateTarget.macos => _pickMacosAssetUrl(assets),
+      UpdateTarget.linux => _pickLinuxAssetUrl(assets),
+      UpdateTarget.android => _pickAndroidApkUrl(assets),
+    };
+  }
+
+  /// Linux 资产筛选：只认名称含 `linux-x64` 的 tar.gz（发布命名约定
+  /// `ApexDrama-<版本>-linux-x64.tar.gz`），找不到就回退 release 页面。
+  ///
+  /// 与 macOS 一样不能宽松到「任意 tar.gz 都算」：仓库里的源码包也是
+  /// tar.gz，下回来只会得到一个解不出安装目录的包。Windows / macOS 用户
+  /// 的资产后缀不同，天然挑不到。
+  ///
+  /// 拿到地址后由 [UpdatePrompt] 下载，再交给随包的 `data/update.sh`
+  /// 替换安装目录——Linux 没有「系统安装器」可交合。
+  static String _pickLinuxAssetUrl(List<dynamic> assets) {
+    for (final dynamic asset in assets) {
+      final Map<String, dynamic> a = asset as Map<String, dynamic>;
+      final String name = (a['name'] as String?) ?? '';
+      final String url = (a['browser_download_url'] as String?) ?? '';
+      if (url.isEmpty || !name.endsWith('.tar.gz')) {
+        continue;
+      }
+      if (name.toLowerCase().contains('linux-x64')) {
+        return url;
+      }
     }
-    if (Platform.isMacOS) {
-      return _pickMacosAssetUrl(assets);
-    }
-    return _pickAndroidApkUrl(assets);
+    return _releasePageUrl();
   }
 
   /// macOS 资产筛选：只认名称含 `macos` 的 zip（发布命名约定

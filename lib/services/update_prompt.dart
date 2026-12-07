@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show SystemNavigator;
 import 'package:open_filex/open_filex.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -163,6 +164,13 @@ class UpdatePrompt {
       );
       return;
     }
+    if (Platform.isLinux) {
+      // Linux 没有「系统安装器」可交合：tar.gz 既不能像 APK 那样唤起
+      // 安装界面，open_filex 也只会交给归档管理器。改由随包的
+      // `data/update.sh` 替换安装目录，本进程退出后由它接着做完。
+      await _installLinux(context, update, path, snack);
+      return;
+    }
     // Android 未授予「安装未知应用」时，系统会静默拦下安装器
     // （open_filex 仍返回 done），所以必须先查授权并引导去设置。
     if (Platform.isAndroid && !await ApkInstaller.canInstall()) {
@@ -181,5 +189,99 @@ class UpdatePrompt {
     if (result.type != ResultType.done) {
       snack('无法自动打开安装包：${result.message}');
     }
+  }
+
+  /// 更新脚本的位置：`<安装目录>/data/update.sh`，由
+  /// `linux/CMakeLists.txt` 装进 bundle 的 `data/`。手动解压运行与装到
+  /// `~/.local/opt` 两种装法下，它都在可执行文件的兄弟目录里。
+  static String linuxUpdateScriptPath(String appDir) =>
+      '$appDir${Platform.pathSeparator}data'
+      '${Platform.pathSeparator}update.sh';
+
+  /// 下载好的 tar.gz 先拷到安装目录里：update.sh 只做同文件系统的
+  /// rename，替换才是原子的（跨文件系统的 mv 是「先复制再删」，中途
+  /// 崩溃会留下半个目录）。
+  static String linuxStagedTarballPath(String appDir) =>
+      '$appDir${Platform.pathSeparator}apexduanju.update.tar.gz';
+
+  /// Linux 应用内更新：确认 → 拷包 → 起 `update.sh`（detached）→ 自己退出。
+  ///
+  /// 关键顺序：脚本先校验、解压到暂存目录，再等本进程退出，最后才做
+  /// 两次 rename。所以「包坏了 / 磁盘满了 / 目录没权限」都发生在旧版本
+  /// 还完好的时候，用户重开应用仍是原来的版本。
+  static Future<void> _installLinux(
+    BuildContext context,
+    UpdateInfo update,
+    String tarballPath,
+    void Function(String message) snack,
+  ) async {
+    final String appDir = File(Platform.resolvedExecutable).parent.path;
+    final String scriptPath = linuxUpdateScriptPath(appDir);
+
+    Future<void> webFallback(String message) async {
+      if (context.mounted) {
+        snack(message);
+      }
+      await launchUrl(
+        Uri.parse(update.downloadUrl),
+        mode: LaunchMode.externalApplication,
+      );
+    }
+
+    if (!await File(scriptPath).exists()) {
+      // 裁剪构建（或本功能上线前的旧包）没有更新脚本，只能退回网页下载。
+      await webFallback('未找到更新脚本，已为你打开网页下载');
+      return;
+    }
+    if (!context.mounted) {
+      return;
+    }
+    final bool? confirmed = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext dialogContext) => AlertDialog(
+        title: const Text('重启并安装更新'),
+        content: const Text('应用将关闭，安装完成后会自动重新打开。收藏与观看记录不受影响。'),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('安装'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) {
+      return;
+    }
+    final String staged = linuxStagedTarballPath(appDir);
+    try {
+      await File(tarballPath).copy(staged);
+    } catch (_) {
+      // 装到 /opt 之类需要提权的位置时会走到这里。
+      await webFallback('安装目录不可写，已为你打开网页下载');
+      return;
+    }
+    try {
+      // detached：本进程马上要退出，脚本必须活下来接管后续步骤。
+      await Process.start(
+        'bash',
+        <String>[scriptPath, staged, appDir, '$pid'],
+        mode: ProcessStartMode.detached,
+      );
+    } catch (_) {
+      await webFallback('无法启动更新程序，已为你打开网页下载');
+      return;
+    }
+    if (context.mounted) {
+      snack('正在安装更新，应用即将重启…');
+    }
+    // 先关窗让引擎正常收尾；万一这版 embedder 不理会关窗、或关窗后进程
+    // 还挂着，1.5 秒后强制退出兜底——脚本要等本进程 pid 消失才动手。
+    SystemNavigator.pop();
+    await Future<void>.delayed(const Duration(milliseconds: 1500));
+    exit(0);
   }
 }
