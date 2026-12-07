@@ -49,7 +49,12 @@ flutter build linux --release
 `ApexDrama-<版本>-linux-x64.tar.gz`（解压得到 `bundle/`）；包内不含 libmpv，运行需系统安装，
 glibc 需 2.39 以上。
 
-Linux 实验版的观看历史和收藏保存在本机，WebDAV 云同步显示「敬请期待」。应用内更新在 Linux 保持禁用，只提供网页下载。
+Linux 实验版的观看历史和收藏保存在本机，WebDAV 云同步显示「敬请期待」。
+
+应用内更新已在 Linux 接入：`update_service` 挑 `ApexDrama-<版本>-linux-x64.tar.gz`，
+下载完成后由随包的 `data/update.sh`（`linux/runner/update.sh`，CMake 装进 `bundle/data/`）
+等应用退出、二次 rename 替换安装目录并重新拉起。手动解压运行与
+`tool/install.sh` 装到 `~/.local/opt/apexduanju` 两种装法都适用。
 
 封面是 HEIC 时 Linux 引擎解不了（`Invalid image data`），与 Windows 一样由随包的
 `linux/heic_so/`（libheif + libde265 + shim）在应用内解码兜底；构建命令与产物核对见
