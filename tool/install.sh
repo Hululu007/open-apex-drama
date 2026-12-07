@@ -216,7 +216,9 @@ if [ -f "$ICON_PATH" ] && cp -f "$ICON_PATH" "$ICON_DIR/apexduanju.png" 2>/dev/n
   ICON_PATH="$ICON_DIR/apexduanju.png"
 fi
 
-cat >"$APPS_DIR/apexduanju.desktop" <<EOF
+# 菜单项写不进去不该让整个安装失败：应用已经在磁盘上了，用户还能从
+# 安装目录直接运行。
+if cat >"$APPS_DIR/apexduanju.desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Name=ApexDrama
@@ -228,7 +230,11 @@ Terminal=false
 Categories=AudioVideo;Video;Player;
 StartupWMClass=com.apex.apexduanju
 EOF
-chmod 0644 "$APPS_DIR/apexduanju.desktop" 2>/dev/null || true
+then
+  chmod 0644 "$APPS_DIR/apexduanju.desktop" 2>/dev/null || true
+else
+  warn "未能写入菜单项 $APPS_DIR/apexduanju.desktop（不影响使用）"
+fi
 
 # 菜单缓存：有 update-desktop-database 就刷新，没有也不影响（多数桌面会
 # 自己发现新文件）。
