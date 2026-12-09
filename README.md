@@ -4,7 +4,7 @@
 
   第三方短剧客户端，非官方、免登录、免费使用。
 
-  [![Platforms](https://img.shields.io/badge/Platforms-Android%20%C2%B7%20iOS%20%C2%B7%20Windows%20%C2%B7%20macOS-3DDC84?style=for-the-badge)](https://github.com/Sxuan-Coder/open-apex-drama/releases/latest)
+  [![Platforms](https://img.shields.io/badge/Platforms-Android%20%C2%B7%20iOS%20%C2%B7%20Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-3DDC84?style=for-the-badge)](https://github.com/Sxuan-Coder/open-apex-drama/releases/latest)
 
   <a href="https://trendshift.io/repositories/367301?utm_source=trendshift-badge&utm_medium=badge&utm_campaign=badge-trendshift-367301" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/367301/daily?language=Dart" alt="Sxuan-Coder%2Fopen-apex-drama | Trendshift" width="250" height="55"></a>
 
@@ -42,8 +42,9 @@
 
 ## 功能
 
-免登录、匿名设备直连，无需账号即可看全站。支持 Android、iOS、Windows 与 macOS，
-四个平台共用一套 Flutter 代码，提供内容浏览、播放、投屏、下载与观看数据同步。
+免登录、匿名设备直连，无需账号即可看全站。支持 Android、iOS、Windows、macOS 与 Linux，
+五个平台共用一套 Flutter 代码，提供内容浏览、播放、投屏、下载与观看数据同步。
+其中 Linux 为实验性支持：可看真实数据，但暂不支持投屏、应用内更新与 WebDAV 同步。
 
 ### 内容浏览
 
@@ -73,7 +74,7 @@
 - **加密剧也能投**：加密的剧同样能直接投，电视上正常播放
 - **接回本地**：结束投屏时，电视停在哪一集、播到哪，手机 / 电脑自动接着往下看
 - **平台**：Android / Windows / macOS 默认开放；iOS 为实验性，需在设置开启后
-  手动输入电视 IP 添加设备
+  手动输入电视 IP 添加设备；Linux 暂不支持投屏
 
 ### 剧集下载与离线播放
 
@@ -93,7 +94,7 @@
 - **电视上的老毛病修好了**：修掉了两路声音同时响、同一集开头播两遍、快速换剧
   残留声音等问题
 
-### 桌面增强（Windows / macOS）
+### 桌面增强（Windows / macOS / Linux）
 
 - **键盘快捷键**：空格播放/暂停，←/→ 快退快进 10 秒，↑/↓ 或 PageUp/PageDown 切集，
   F 全屏，M 静音，Esc 退出全屏或小窗
@@ -133,6 +134,7 @@
 - Windows 10 / 11（x64）
 - iOS 15.0+
 - macOS 13.0+（Universal 通用包，原生支持 Intel x86_64 与 Apple Silicon arm64）
+- Linux x64（实验性，需要 GTK 3 与 libmpv；按 glibc 2.39 构建，支持 Ubuntu 24.04+ / Debian 13+）
 
 ## 下载与安装
 
@@ -148,6 +150,9 @@
   ```bash
   xattr -dr com.apple.quarantine /Applications/ApexDrama.app
   ```
+- **Linux**：下载 linux-x64.tar.gz，解压得到 `bundle/`，在终端运行 `./apexduanju`。
+  需要 GTK 3 与 libmpv（Ubuntu 24.04 / Debian 13 上执行 `sudo apt install libmpv2`）；
+  按 glibc 2.39 构建，不支持 Ubuntu 22.04 / Debian 12。
 
 ## 从源码构建
 
@@ -159,6 +164,7 @@ flutter build windows                  # Windows 产物
 powershell -ExecutionPolicy Bypass -File tool\package_windows.ps1  # Windows 打包（zip + 安装器）
 flutter build ios --release --no-codesign    # iOS 未签名应用（需在 Mac 上构建）
 ./tool/package_macos.sh                     # macOS 通用包（需在 Mac 上构建）
+flutter build linux --release               # Linux 桌面包（需 GTK 3 / libmpv / Go）
 ```
 
 环境要求与签名配置见 [docs/build.md](docs/build.md)。
@@ -166,8 +172,9 @@ flutter build ios --release --no-codesign    # iOS 未签名应用（需在 Mac 
 ### SDK 说明
 
 SDK 为水果平台短剧的非官方第三方库（Apache-2.0），通过 git 依赖引用自维护 fork
-（含预编译原生库与最新播放协议修复），支持 Android / iOS / Windows；macOS 通过
-Runner 内的 Swift 通道接入同一 SDK 的 Go 静态库。
+（含预编译原生库与最新播放协议修复），支持 Android / iOS / Windows / Linux；
+macOS 通过 Runner 内的 Swift 通道、Linux 通过构建期 Go 生成的原生桥，接入同一 SDK 的
+Go 核心（见 [docs/build.md](docs/build.md) 的 Linux 桌面开发一节）。
 
 ## 参与贡献
 
@@ -182,6 +189,7 @@ Runner 内的 Swift 通道接入同一 SDK 的 Go 静态库。
 | Android | Android SDK 与构建工具链，JDK 17；`flutter doctor` 全绿即可 |
 | Windows | Visual Studio 2022，勾选「使用 C++ 的桌面开发」工作负载 |
 | iOS / macOS | Mac + 完整 Xcode + CocoaPods；macOS SDK 静态库构建还需要 Go |
+| Linux | Flutter Linux 桌面工具链、GTK 3 开发库、libmpv，以及 Go（构建期编 SDK 原生桥） |
 | Git | 依赖里有 git 仓库形式的 SDK，需要能访问 GitHub |
 
 安装好 Flutter 后先确认环境：
@@ -198,6 +206,7 @@ cd open-apex-drama
 flutter pub get          # 拉取依赖（含 git 依赖的 SDK 与预编译原生库）
 flutter run              # 调试运行，有多个设备时会让你选
 flutter run -d windows   # 只跑 Windows 桌面版
+flutter run -d linux     # 只跑 Linux 桌面版（需 GTK 3 / libmpv / Go）
 flutter run --dart-define=USE_MOCK=true   # 用内置假数据启动，不连真实接口
 ```
 
