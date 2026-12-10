@@ -598,8 +598,8 @@ class UpdateService {
 
   /// 仅测试用：暴露 [macOS 资产筛选][_pickMacosAssetUrl]。
   ///
-  /// `_pickApkUrl` 按 `Platform.isMacOS` 分支，测试进程跑在宿主机上，
-  /// 没法在 Linux CI 里覆盖到 macOS 这一支，所以单独开口。
+  /// `_pickApkUrl` 按 [UpdateTarget] 分支，测试进程跑在宿主机上，
+  /// 没法靠默认平台覆盖到 macOS 这一支，所以单独开口。
   @visibleForTesting
   static String pickMacosAssetUrlForTest(List<dynamic> assets) =>
       _pickMacosAssetUrl(assets);
