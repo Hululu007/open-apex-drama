@@ -331,11 +331,9 @@ jobs:
         run: |
           set -eu
           bundle="build/linux/x64/release/bundle"
-          # 缺任一个都说明构建不完整：可执行文件本体、Go 桥接库、应用内
-          # 更新脚本（Dart 侧按 <安装目录>/data/update.sh 找它）。
+          # 缺任一个都说明构建不完整：可执行文件本体、Go 桥接库。
           test -x "$bundle/apexduanju"
           test -f "$bundle/lib/libopenhongguo.so"
-          test -f "$bundle/data/update.sh"
           mkdir -p out
           tar -czf "out/ApexDrama-${{ steps.v.outputs.name }}-linux-x64.tar.gz" \
             -C build/linux/x64/release bundle
@@ -408,8 +406,9 @@ jobs:
           echo "发布模式：$mode"
 
       # NOTES.md：stable 取顶层条目 notes；pre-manual 取 prerelease 子对象
-      # 手写摘要；pre-generated 输出预发布说明头（gh 会把 notes-file 内容
-      # 前置在 --generate-notes 的自动 changelog 之前）。
+      # 手写摘要。pre-generated 不用 NOTES.md——正文靠 --generate-notes 自动
+      # 生成 What's Changed，再在 Full Changelog 前插入一小段预发布说明。
+      # 各平台安装说明统一放 README，不在每条 Release 里重复贴。
       - name: Extract release notes from updates.json
         run: |
           ver="${{ steps.v.outputs.name }}"
@@ -428,89 +427,9 @@ jobs:
               pre = preSection.get(ver) if isinstance(preSection, dict) else None
               if isinstance(pre, dict):
                   print(str(pre.get('notes', '')).strip())
-          else:
-              print('## 预发布版本')
-              print()
-              print('这是预发布版本，包含最新改动，可能存在未发现的问题；')
-              print('欢迎试用并反馈。正式版说明以本页后续更新为准。')
           PY
           echo "--- NOTES.md ---"
           cat NOTES.md
-
-      # 固定追加 iOS 自签安装指引。
-      - name: Append the iOS installation note
-        run: |
-          ver="${{ steps.v.outputs.name }}"
-          {
-            echo ""
-            echo "## iOS"
-            echo ""
-            echo "\`ApexDrama-${ver}_ios_unsigned.ipa\` 是未签名包，需使用 AltStore /"
-            echo "SideStore / Sideloadly 自签安装。"
-          } >> NOTES.md
-          echo "--- NOTES.md（含 iOS 说明）---"
-          cat NOTES.md
-
-      # macOS 包没有 Developer ID 签名与公证，用户首次打开一定会被拦。
-      # 说明固定追加，不依赖 updates.json 是否写了这一段。
-      - name: Append the macOS Gatekeeper note
-        run: |
-          ver="${{ steps.v.outputs.name }}"
-          {
-            echo ""
-            echo "## macOS"
-            echo ""
-            echo "\`ApexDrama-${ver}-macos-universal.zip\` 为 Apple Silicon + Intel 通用包，"
-            echo "要求 macOS 13 或更高。本项目没有付费开发者证书，未做 Apple 公证，"
-            echo "**首次打开会被 Gatekeeper 拦下**（提示「无法验证开发者」或「已损坏」）。"
-            echo "把 ApexDrama.app 拖进「应用程序」后，在终端执行一次："
-            echo ""
-            echo '```bash'
-            echo "xattr -dr com.apple.quarantine /Applications/ApexDrama.app"
-            echo '```'
-            echo ""
-            echo "之后即可正常双击打开。详见 zip 内的使用说明。"
-          } >> NOTES.md
-          echo "--- NOTES.md（含 macOS 说明）---"
-          cat NOTES.md
-
-      # Linux 包不含 libmpv，且按 glibc 2.39 构建，用户最容易把「缺库」当成
-      # 「包坏了」。说明固定追加，不依赖 updates.json 是否写了这一段。
-      - name: Append the Linux note
-        run: |
-          ver="${{ steps.v.outputs.name }}"
-          {
-            echo ""
-            echo "## Linux"
-            echo ""
-            echo "**一键安装 / 升级**（装到 \`~/.local/opt/apexduanju\`，同时写好"
-            echo "应用菜单项与图标；重复执行即升级，收藏与观看记录不动）："
-            echo ""
-            echo '```bash'
-            echo "curl -fsSL https://github.com/Sxuan-Coder/open-apex-drama/releases/latest/download/ApexDrama-install.sh | bash"
-            echo '```'
-            echo ""
-            echo "**手动安装**：下载 \`ApexDrama-${ver}-linux-x64.tar.gz\`，解压得到"
-            echo "\`bundle/\` 目录，在终端里进入该目录运行 \`./apexduanju\` 即可。"
-            echo ""
-            echo "运行需要系统的 GTK 3 与 libmpv（Ubuntu 24.04 / Debian 13 上执行"
-            echo "\`sudo apt install libmpv2\`）。包按 glibc 2.39 构建，支持"
-            echo "Ubuntu 24.04 及以上、Debian 13 及以上；Ubuntu 22.04 与 Debian 12"
-            echo "不覆盖。"
-            echo ""
-            echo "装好之后支持应用内更新：下载完会提示重启，由随包的"
-            echo "\`data/update.sh\` 就地替换安装目录并重新打开应用。手动解压运行的"
-            echo "目录同样适用。"
-          } >> NOTES.md
-          echo "--- NOTES.md（含 Linux 说明）---"
-          cat NOTES.md
-
-      # 安装脚本作为固定名字的 Release 资产：gh release create 的资产名取自
-      # 文件名，所以先按发布名拷到 dist/（保留可执行位）。
-      - name: Stage the Linux installer script
-        run: |
-          install -m 0755 tool/install.sh dist/ApexDrama-install.sh
-          ls -la dist/ApexDrama-install.sh
 
       - name: Publish release
         env:
@@ -525,14 +444,38 @@ jobs:
             dist/ApexDrama-$ver-windows-x64.zip
             dist/ApexDrama-$ver-macos-universal.zip
             dist/ApexDrama-$ver-linux-x64.tar.gz
-            dist/ApexDrama-install.sh
             dist/ApexDrama-${ver}_ios_unsigned.ipa
           )
           # 幂等：Release 已存在（失败后重跑、tag 重推）时只改 flags 与
           # 正文并重传资产，create 不接受资产参数、edit 也不接受，所以
           # 走 edit + upload --clobber。edit 分支不无脑改写 prerelease
           # 标记——pre-generated 重跑不得把已转正的版本打回预发布。
+          existed=false
           if gh release view "v$ver" >/dev/null 2>&1; then
+            existed=true
+          fi
+
+          if [ "$mode" = "pre-generated" ]; then
+            # 正文 = GitHub 自动生成的 What's Changed + 中间一小段预发布
+            # 说明 + Full Changelog。先纯自动生成，再读回正文插入说明段。
+            # 平台安装说明不在此重复（README 已有）。
+            if [ "$existed" = false ]; then
+              gh release create "v$ver" \
+                --title "ApexDrama v$ver" \
+                --generate-notes \
+                --verify-tag \
+                --prerelease \
+                "${assets[@]}"
+            fi
+            gh release view "v$ver" --json body -q .body > BODY.md
+            python3 tool/build_release_notes.py "$ver" < BODY.md > NOTES.md
+            gh release edit "v$ver" \
+              --title "ApexDrama v$ver" \
+              --notes-file NOTES.md
+            if [ "$existed" = true ]; then
+              gh release upload "v$ver" "${assets[@]}" --clobber
+            fi
+          elif [ "$existed" = true ]; then
             if [ "$mode" = "stable" ]; then
               gh release edit "v$ver" \
                 --title "ApexDrama v$ver" \
@@ -552,20 +495,10 @@ jobs:
               --notes-file NOTES.md \
               --verify-tag \
               "${assets[@]}"
-          elif [ "$mode" = "pre-manual" ]; then
-            gh release create "v$ver" \
-              --title "ApexDrama v$ver" \
-              --notes-file NOTES.md \
-              --verify-tag \
-              --prerelease \
-              "${assets[@]}"
           else
-            # pre-generated：notes-file 内容前置在 --generate-notes 的
-            # 自动 changelog 之前；GitHub 对 prerelease 不会自动标 latest。
             gh release create "v$ver" \
               --title "ApexDrama v$ver" \
               --notes-file NOTES.md \
-              --generate-notes \
               --verify-tag \
               --prerelease \
               "${assets[@]}"

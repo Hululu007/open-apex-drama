@@ -7,8 +7,9 @@
 #
 # 做三件事：
 #   1. 校验 updates.json 条目并提取 notes；
-#   2. gh release edit 去掉 prerelease 标记并标 latest；
-#   3. 用正式 notes 覆写 Release 正文（预发布阶段的占位/changelog 被替换）。
+#   2. 读回 Release 正文，用 tool/build_release_notes.py 插「本次更新」与
+#      下载徽标（保留 GitHub 自动生成的 What's Changed / Full Changelog）；
+#   3. gh release edit 去掉 prerelease 标记、标 latest、写回正文。
 # 包不变、tag 不动、不重建：预发布用户已装同一版本号，无感转正。
 param(
     [Parameter(Mandatory = $true)]
@@ -38,6 +39,8 @@ if ($null -eq $entry -or [string]::IsNullOrWhiteSpace([string]$entry.notes)) {
 
 # 2. 提取 notes 到临时文件，等待 gh 消费。
 $notesFile = Join-Path $env:TEMP "promote-$Version-notes.md"
+$bodyFile = Join-Path $env:TEMP "promote-$Version-body.md"
+$finalNotesFile = Join-Path $env:TEMP "promote-$Version-final.md"
 [IO.File]::WriteAllText($notesFile, [string]$entry.notes, (New-Object System.Text.UTF8Encoding($false)))
 
 # gh 必须在本仓库里跑，否则从当前目录的 git remote 找仓库：在别处调用会
@@ -60,12 +63,32 @@ try {
         exit 1
     }
 
-    Write-Host "转正 v$Version：去掉 prerelease 标记、标 latest、覆写正文…"
+    # 读回当前正文，用共用脚本插入「本次更新」与下载徽标（幂等，保留
+    # GitHub 自动生成的 What's Changed / Full Changelog）。
+    # PS 5.1 的 > 重定向会写 UTF-16LE（BOM 0xff 0xfe），Python 按 UTF-8 读
+    # 会崩；用变量接收后 WriteAllText 以无 BOM UTF-8 落盘。
+    $body = gh release view "v$Version" --json body -q .body
+    if ($LASTEXITCODE -ne 0) {
+        Write-Error "读取 Release 正文失败（exit $LASTEXITCODE）"
+        exit 1
+    }
+    [IO.File]::WriteAllText($bodyFile, ($body -join "`n"), (New-Object System.Text.UTF8Encoding($false)))
+    # PowerShell 5.1 不支持 < 输入重定向、管道传中文又受 $OutputEncoding
+    # （默认 ASCII）影响：改为让 Python 直接读写 UTF-8 文件，脚本只传路径。
+    # Windows 上是 python（非 python3，见 PATH）。
+    python (Join-Path $repoRoot 'tool/build_release_notes.py') $Version `
+        --summary-file $notesFile --body-file $bodyFile --output-file $finalNotesFile
+    if ($LASTEXITCODE -ne 0) {
+        Write-Error "构造 Release 正文失败（exit $LASTEXITCODE）"
+        exit 1
+    }
+
+    Write-Host "转正 v$Version：去掉 prerelease 标记、标 latest、写回正文…"
     gh release edit "v$Version" `
         --title "ApexDrama v$Version" `
         --prerelease=false `
         --latest `
-        --notes-file $notesFile
+        --notes-file $finalNotesFile
 
     if ($LASTEXITCODE -ne 0) {
         Write-Error "gh release edit 失败（exit $LASTEXITCODE）"
@@ -74,5 +97,5 @@ try {
     Write-Host "v$Version 已转正。预发布用户无感（同版本号已是最新），稳定用户将收到更新提示。"
 } finally {
     Pop-Location
-    Remove-Item $notesFile -ErrorAction SilentlyContinue
+    Remove-Item $notesFile, $bodyFile, $finalNotesFile -ErrorAction SilentlyContinue
 }
