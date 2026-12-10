@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../app_state/project_info.dart';
+import 'update_manifest.dart';
 import 'update_mirrors.dart';
 import 'update_service.dart';
 
@@ -151,12 +152,18 @@ class UpdateMirrorProbe {
     return elapsed >= 0 && elapsed < _cacheWindow.inMilliseconds;
   }
 
+  /// 探针拿到的地址必须与实际下载同形，否则测到的首字节延迟和真实下载
+  /// 不是一回事。资产命名统一由 [UpdateManifest.assetName] 决定。
   static String _assetUrl(String version) {
-    final String file = Platform.isWindows
-        ? 'ApexDrama-$version-windows-x64-setup.exe'
-        : Platform.isMacOS
-        ? 'ApexDrama-$version-macos-universal.zip'
-        : 'ApexDrama-v$version-arm64-v8a.apk';
+    final UpdateTarget target = UpdateTarget.current(
+      isWindows: Platform.isWindows,
+      isMacos: Platform.isMacOS,
+      isLinux: Platform.isLinux,
+    );
+    final String file = UpdateManifest.assetName(
+      version: version,
+      target: target,
+    );
     return 'https://github.com/$projectRepoOwner/$projectRepoName/'
         'releases/download/v$version/$file';
   }

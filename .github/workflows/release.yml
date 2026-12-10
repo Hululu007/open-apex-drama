@@ -323,9 +323,11 @@ jobs:
         run: |
           set -eu
           bundle="build/linux/x64/release/bundle"
-          # 缺任一个都说明构建不完整：可执行文件本体、Go 桥接库。
+          # 缺任一个都说明构建不完整：可执行文件本体、Go 桥接库、应用内
+          # 更新脚本（Dart 侧按 <安装目录>/data/update.sh 找它）。
           test -x "$bundle/apexduanju"
           test -f "$bundle/lib/libopenhongguo.so"
+          test -f "$bundle/data/update.sh"
           mkdir -p out
           tar -czf "out/ApexDrama-${{ steps.v.outputs.name }}-linux-x64.tar.gz" \
             -C build/linux/x64/release bundle
@@ -473,16 +475,34 @@ jobs:
             echo ""
             echo "## Linux"
             echo ""
-            echo "\`ApexDrama-${ver}-linux-x64.tar.gz\` 解压得到 \`bundle/\` 目录，"
-            echo "在终端里进入该目录运行 \`./apexduanju\` 即可。"
+            echo "**一键安装 / 升级**（装到 \`~/.local/opt/apexduanju\`，同时写好"
+            echo "应用菜单项与图标；重复执行即升级，收藏与观看记录不动）："
+            echo ""
+            echo '```bash'
+            echo "curl -fsSL https://github.com/Sxuan-Coder/open-apex-drama/releases/latest/download/ApexDrama-install.sh | bash"
+            echo '```'
+            echo ""
+            echo "**手动安装**：下载 \`ApexDrama-${ver}-linux-x64.tar.gz\`，解压得到"
+            echo "\`bundle/\` 目录，在终端里进入该目录运行 \`./apexduanju\` 即可。"
             echo ""
             echo "运行需要系统的 GTK 3 与 libmpv（Ubuntu 24.04 / Debian 13 上执行"
             echo "\`sudo apt install libmpv2\`）。包按 glibc 2.39 构建，支持"
             echo "Ubuntu 24.04 及以上、Debian 13 及以上；Ubuntu 22.04 与 Debian 12"
-            echo "不覆盖。Linux 暂不提供应用内更新，新版本请回到本页下载。"
+            echo "不覆盖。"
+            echo ""
+            echo "装好之后支持应用内更新：下载完会提示重启，由随包的"
+            echo "\`data/update.sh\` 就地替换安装目录并重新打开应用。手动解压运行的"
+            echo "目录同样适用。"
           } >> NOTES.md
           echo "--- NOTES.md（含 Linux 说明）---"
           cat NOTES.md
+
+      # 安装脚本作为固定名字的 Release 资产：gh release create 的资产名取自
+      # 文件名，所以先按发布名拷到 dist/（保留可执行位）。
+      - name: Stage the Linux installer script
+        run: |
+          install -m 0755 tool/install.sh dist/ApexDrama-install.sh
+          ls -la dist/ApexDrama-install.sh
 
       - name: Publish release
         env:
@@ -497,6 +517,7 @@ jobs:
             dist/ApexDrama-$ver-windows-x64.zip
             dist/ApexDrama-$ver-macos-universal.zip
             dist/ApexDrama-$ver-linux-x64.tar.gz
+            dist/ApexDrama-install.sh
             dist/ApexDrama-${ver}_ios_unsigned.ipa
           )
           # 幂等：Release 已存在（失败后重跑、tag 重推）时只改 flags 与

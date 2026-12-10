@@ -102,6 +102,16 @@ install(FILES "${FLUTTER_ICU_DATA_FILE}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}
 install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/runner/apexduanju.png"
   DESTINATION "${INSTALL_BUNDLE_DATA_DIR}" COMPONENT Runtime)
 
+# 应用内更新脚本：Dart 侧固定按 <安装目录>/data/update.sh 找它，下载完
+# tar.gz 后交给它替换安装目录（见 lib/services/update_prompt.dart）。
+# 装成可执行：应用用 `bash script` 调用不看权限位，但用户手动排查时
+# 直接 ./data/update.sh 也要能跑。
+install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/runner/update.sh"
+  DESTINATION "${INSTALL_BUNDLE_DATA_DIR}" COMPONENT Runtime
+  PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE
+              GROUP_READ GROUP_EXECUTE
+              WORLD_READ WORLD_EXECUTE)
+
 install(FILES "${FLUTTER_LIBRARY}" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
   COMPONENT Runtime)
 

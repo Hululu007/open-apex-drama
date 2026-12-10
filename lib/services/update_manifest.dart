@@ -72,20 +72,30 @@ class UpdateManifest {
   ///
   /// Android 前缀带 `v`（`ApexDrama-v1.5.1-arm64-v8a.apk`），Windows
   /// 不带 `v`（`ApexDrama-1.5.1-windows-x64-setup.exe`），macOS 同样
-  /// 不带 `v`（`ApexDrama-1.5.1-macos-universal.zip`），与 release.yml
-  /// 的产物命名一致。
+  /// 不带 `v`（`ApexDrama-1.5.1-macos-universal.zip`），Linux 也是
+  /// （`ApexDrama-1.5.1-linux-x64.tar.gz`），与 release.yml 的产物命名一致。
   static String assetUrl({
     required String owner,
     required String repo,
     required String version,
     required UpdateTarget target,
   }) {
-    final String file = switch (target) {
+    final String file = assetName(version: version, target: target);
+    return 'https://github.com/$owner/$repo/releases/download/v$version/$file';
+  }
+
+  /// 资产文件名（不含路径）。命名规则只在这里写一份：下载地址、Release
+  /// 资产筛选、镜像测速的探针地址都按它拼，避免三处各写一遍后走样。
+  static String assetName({
+    required String version,
+    required UpdateTarget target,
+  }) {
+    return switch (target) {
       UpdateTarget.windows => 'ApexDrama-$version-windows-x64-setup.exe',
       UpdateTarget.macos => 'ApexDrama-$version-macos-universal.zip',
+      UpdateTarget.linux => 'ApexDrama-$version-linux-x64.tar.gz',
       UpdateTarget.android => 'ApexDrama-v$version-arm64-v8a.apk',
     };
-    return 'https://github.com/$owner/$repo/releases/download/v$version/$file';
   }
 
   /// 语义化版本比较：逐段数字比较，段数不足补 0。
@@ -139,7 +149,8 @@ class UpdateManifestEntry {
   final String notes;
   final DateTime? publishedAt;
 
-  /// 可选的显式下载地址，key 为 `android-arm64` / `windows-x64`。
+  /// 可选的显式下载地址，key 为 `android-arm64` / `windows-x64` /
+  /// `macos-universal` / `linux-x64`。
   final Map<String, String> downloads;
 
   /// 当前平台的显式下载地址；没有配置时返回 null，由调用方按命名规则拼接。
@@ -148,12 +159,13 @@ class UpdateManifestEntry {
   }
 }
 
-/// 更新目标的三个平台。发布资产命名与 `updates.json` 的 `downloads` key
+/// 更新目标的四个平台。发布资产命名与 `updates.json` 的 `downloads` key
 /// 都按它分支；Android 是缺省值，保持与历史行为一致。
 enum UpdateTarget {
   android('android-arm64'),
   windows('windows-x64'),
-  macos('macos-universal');
+  macos('macos-universal'),
+  linux('linux-x64');
 
   const UpdateTarget(this.manifestKey);
 
@@ -162,12 +174,19 @@ enum UpdateTarget {
 
   /// 按 dart:io 的平台分支判断；非桌面一律按 Android 处理（iOS 没有
   /// 应用内更新，走的是同一个 apk 命名回落，与改动前一致）。
-  static UpdateTarget current({required bool isWindows, required bool isMacos}) {
+  static UpdateTarget current({
+    required bool isWindows,
+    required bool isMacos,
+    required bool isLinux,
+  }) {
     if (isWindows) {
       return UpdateTarget.windows;
     }
     if (isMacos) {
       return UpdateTarget.macos;
+    }
+    if (isLinux) {
+      return UpdateTarget.linux;
     }
     return UpdateTarget.android;
   }
