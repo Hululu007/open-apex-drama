@@ -66,7 +66,7 @@ esac
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
 
-# zip 里要放 .app 和使用说明两个顶层条目，且都从压缩包根开始，
+# zip 里要放 .app、首次打开.command 和使用说明三个顶层条目，且都从压缩包根开始，
 # 所以把它们放进一个空目录、整目录打包（ditto 只接受单一 source）。
 PAYLOAD="$STAGE/payload"
 mkdir -p "$PAYLOAD"
@@ -78,25 +78,40 @@ cp -R "$APP" "$PAYLOAD/$APP_NAME.app"
 echo "==> ad-hoc 签名"
 codesign --force --deep --sign - "$PAYLOAD/$APP_NAME.app"
 
+cat > "$PAYLOAD/首次打开.command" <<'OPEN'
+#!/bin/bash
+# 双击即可清除下载带来的隔离标记并打开应用，免去手敲 xattr 命令。
+# 同时处理同目录与「应用程序」里的 ApexDrama.app。
+set -u
+DIR="$(cd "$(dirname "$0")" && pwd)"
+SELF="$DIR/$(basename "$0")"
+for candidate in "$DIR/ApexDrama.app" "/Applications/ApexDrama.app"; do
+  if [ -d "$candidate" ]; then
+    xattr -dr com.apple.quarantine "$candidate" 2>/dev/null || true
+    echo "已清除隔离标记：$candidate"
+  fi
+done
+xattr -dr com.apple.quarantine "$SELF" 2>/dev/null || true
+if [ -d "$DIR/ApexDrama.app" ]; then
+  open "$DIR/ApexDrama.app"
+else
+  echo "当前目录没有 ApexDrama.app；已处理 /Applications 里的同名应用。"
+fi
+OPEN
+chmod +x "$PAYLOAD/首次打开.command"
+
 cat > "$PAYLOAD/使用说明.txt" <<'README'
 ApexDrama（macOS）
 
 安装
-1. 把 ApexDrama.app 拖进「应用程序」文件夹。
-2. 首次打开会被系统拦下（提示「无法验证开发者」或「已损坏」），
-   因为本项目没有付费开发者证书、未做 Apple 公证。
+1. 解压后把 ApexDrama.app 和「首次打开.command」放在同一目录。
+2. 双击「首次打开.command」，它会自动清除隔离标记并打开应用；
+   之后像普通应用一样双击 ApexDrama.app 即可。
+   已拖进「应用程序」的 ApexDrama.app 也会一并处理。
 
-首次打开的方法，任选一种：
-
-方法一（推荐，最省事）——在「终端」里执行一行命令：
+如果双击 .command 被系统拦下：右键点它 → 打开 → 再点「打开」。
+也可以手动在「终端」执行一行命令：
     xattr -dr com.apple.quarantine /Applications/ApexDrama.app
-然后正常双击打开。
-
-方法二——在 Finder 里右键点 ApexDrama.app → 打开 → 再点「打开」。
-（macOS 15 起该路径可能被拦，此时用方法一或方法三。）
-
-方法三——打开「系统设置 → 隐私与安全性」，在页面下方找到关于
-ApexDrama 的提示，点「仍要打开」。
 
 系统要求
 macOS 13.0 或更高（Apple Silicon 与 Intel 均可）。
