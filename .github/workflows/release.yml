@@ -203,6 +203,11 @@ jobs:
       - name: Build and package
         run: SKIP_SDK=1 ./tool/package_macos.sh
 
+      # 防止 git path 依赖把 media_kit_video 编成空 stub：那种包能构建成功、
+      # analyze/test 全绿，但 Darwin 端视频全黑。必须看产物里的真实插件符号。
+      - name: Verify video plugin in macOS artifact
+        run: python3 tool/verify_darwin_video_plugin.py macos dist/*-macos-universal.zip
+
       - uses: actions/upload-artifact@v4
         with:
           name: macos
@@ -257,6 +262,9 @@ jobs:
           ditto -c -k --sequesterRsrc --keepParent Payload "$ipa"
           mv "$ipa" "$GITHUB_WORKSPACE/out/"
           ls -la "$GITHUB_WORKSPACE/out"
+
+      - name: Verify video plugin in iOS artifact
+        run: python3 tool/verify_darwin_video_plugin.py ios out/*.ipa
 
       - uses: actions/upload-artifact@v4
         with:
