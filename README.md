@@ -134,7 +134,7 @@
 - Windows 10 / 11（x64）
 - iOS 15.0+
 - macOS 13.0+（Universal 通用包，原生支持 Intel x86_64 与 Apple Silicon arm64）
-- Linux x64（实验性，需要 GTK 3 与 libmpv；按 glibc 2.39 构建，支持 Ubuntu 24.04+ / Debian 13+）
+- Linux x64（实验性，需要 GTK 3 与 libmpv；构建于 Ubuntu 24.04，实测 Ubuntu 20.04 及以上可运行）
 
 ## 下载与安装
 
@@ -151,8 +151,8 @@
   xattr -dr com.apple.quarantine /Applications/ApexDrama.app
   ```
 - **Linux**：下载 linux-x64.tar.gz，解压得到 `bundle/`，在终端运行 `./apexduanju`。
-  需要 GTK 3 与 libmpv（Ubuntu 24.04 / Debian 13 上执行 `sudo apt install libmpv2`）；
-  按 glibc 2.39 构建，不支持 Ubuntu 22.04 / Debian 12。
+  需要 GTK 3 与 libmpv：Ubuntu 24.04 / Debian 13 上执行 `sudo apt install libmpv2`，
+  Ubuntu 20.04 / 22.04 上包名是 `libmpv1`。构建于 Ubuntu 24.04，实测 Ubuntu 20.04 及以上可正常运行。
 
 ## 从源码构建
 
